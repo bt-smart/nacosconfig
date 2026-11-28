@@ -7,15 +7,14 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
-
-	"github.com/nacos-group/nacos-sdk-go/v2/vo"
 )
 
-type serviceConfig struct {
-	EnvCode string
-	Port    int
+type testConfig struct {
+	Message string `toml:"message"`
+	Count   int    `toml:"count"`
 }
 
+// TestResolveDataID 验证默认和自定义 Data ID，以及缺少必填环境变量时的错误。
 func TestResolveDataID(t *testing.T) {
 	t.Setenv("NACOS_ADDR", "localhost:8848")
 	t.Setenv("NACOS_USERNAME", "user")
@@ -23,9 +22,9 @@ func TestResolveDataID(t *testing.T) {
 	t.Setenv("NACOS_NAMESPACE", "local")
 	t.Setenv("APP_ENV", "dev")
 	t.Setenv("NACOS_DATA_ID", "")
-	for override, want := range map[string]string{"": "thingshub-dev", "api": "api"} {
+	for override, want := range map[string]string{"": "example-dev", "api": "api"} {
 		t.Setenv("NACOS_DATA_ID", override)
-		id, err := resolveDataID("thingshub", os.Getenv("NACOS_NAMESPACE"))
+		id, err := resolveDataID("example", os.Getenv("NACOS_NAMESPACE"))
 		if id != want || err != nil {
 			t.Fatalf("got %q, %v; want %q", id, err, want)
 		}
@@ -34,17 +33,18 @@ func TestResolveDataID(t *testing.T) {
 	for _, key := range []string{"APP_ENV", "NACOS_ADDR", "NACOS_USERNAME", "NACOS_PASSWORD", "NACOS_NAMESPACE"} {
 		t.Run(key, func(t *testing.T) {
 			t.Setenv(key, "")
-			if _, err := resolveDataID("thingshub", os.Getenv("NACOS_NAMESPACE")); err == nil || !strings.Contains(err.Error(), key) {
+			if _, err := resolveDataID("example", os.Getenv("NACOS_NAMESPACE")); err == nil || !strings.Contains(err.Error(), key) {
 				t.Fatalf("unexpected error: %v", err)
 			}
 		})
 	}
 	t.Setenv("NACOS_ADDR", "localhost:invalid")
-	if err := Load(t.Context(), "thingshub", &serviceConfig{}); err == nil || !strings.Contains(err.Error(), "NACOS_ADDR") {
+	if err := Load(t.Context(), "example", &testConfig{}); err == nil || !strings.Contains(err.Error(), "NACOS_ADDR") {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
 
+// TestRead 验证重试、TOML 解码和失败时保留原配置。
 func TestRead(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
@@ -53,20 +53,17 @@ func TestRead(t *testing.T) {
 		wantCalls int
 		wantErr   bool
 	}{
-		{"success on retry", "EnvCode='dev'", 1, 2, false},
+		{"success on retry", "message='hello'", 1, 2, false},
 		{"retry exhausted", "", 3, 3, true},
 		{"empty", " \n", 0, 1, true},
-		{"partial decode", "EnvCode='test'\nPort='sensitive-value'", 0, 1, true},
+		{"partial decode", "message='test'\ncount='sensitive-value'", 0, 1, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				dst := serviceConfig{"old", 1234}
+				dst := testConfig{"old", 1234}
 				calls := 0
-				err := read(t.Context(), "thingshub-dev", &dst, func(p vo.ConfigParam) (string, error) {
+				err := read(t.Context(), "example-dev", &dst, func() (string, error) {
 					calls++
-					if p.Group != "DEFAULT_GROUP" || p.DataId != "thingshub-dev" {
-						t.Fatal("unexpected config lookup")
-					}
 					if calls <= tc.failures {
 						return "", errors.New("sensitive-value")
 					}
@@ -75,12 +72,15 @@ func TestRead(t *testing.T) {
 				if calls != tc.wantCalls || (err != nil) != tc.wantErr {
 					t.Fatalf("calls=%d err=%v", calls, err)
 				}
-				want := serviceConfig{EnvCode: "dev"}
+				want := testConfig{Message: "hello"}
 				if tc.wantErr {
-					want = serviceConfig{"old", 1234}
+					want = testConfig{"old", 1234}
 					if strings.Contains(err.Error(), "sensitive-value") {
 						t.Fatal("error contains config value")
 					}
+				}
+				if err == nil {
+					t.Logf("读取到的测试配置：message=%q count=%d", dst.Message, dst.Count)
 				}
 				if dst != want {
 					t.Errorf("got %+v, want %+v", dst, want)
@@ -90,18 +90,20 @@ func TestRead(t *testing.T) {
 	}
 }
 
+// TestCancellation 验证取消读取后返回上下文错误并保留原配置。
 func TestCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
-	dst := serviceConfig{EnvCode: "old"}
-	err := read(ctx, "id", &dst, func(vo.ConfigParam) (string, error) {
+	dst := testConfig{Message: "old"}
+	err := read(ctx, "id", &dst, func() (string, error) {
 		cancel()
-		return "EnvCode='new'", nil
+		return "message='new'", nil
 	})
-	if !errors.Is(err, context.Canceled) || dst.EnvCode != "old" {
+	if !errors.Is(err, context.Canceled) || dst.Message != "old" {
 		t.Fatalf("dst=%v err=%v", dst, err)
 	}
 }
 
+// TestServerAddress 验证主机地址格式及 gRPC 端口的边界。
 func TestServerAddress(t *testing.T) {
 	for _, tc := range []struct {
 		addr, host string
@@ -123,6 +125,7 @@ func TestServerAddress(t *testing.T) {
 	}
 }
 
+// TestLoadRejectsInvalidIDs 验证加载前会拒绝非法的 Data ID 和命名空间。
 func TestLoadRejectsInvalidIDs(t *testing.T) {
 	t.Setenv("NACOS_ADDR", "localhost:8848")
 	t.Setenv("APP_ENV", "dev")
@@ -139,8 +142,8 @@ func TestLoadRejectsInvalidIDs(t *testing.T) {
 	} {
 		t.Run(tc.key+tc.value, func(t *testing.T) {
 			t.Setenv(tc.key, tc.value)
-			cfg := serviceConfig{Port: 1234}
-			if err := Load(t.Context(), tc.project, &cfg); err == nil || !strings.Contains(err.Error(), tc.want) || cfg.Port != 1234 {
+			cfg := testConfig{Count: 1234}
+			if err := Load(t.Context(), tc.project, &cfg); err == nil || !strings.Contains(err.Error(), tc.want) || cfg.Count != 1234 {
 				t.Errorf("Load returned %+v, %v", cfg, err)
 			}
 		})

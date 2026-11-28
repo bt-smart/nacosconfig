@@ -2,6 +2,7 @@
 package nacosconfig
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -15,7 +16,6 @@ import (
 
 	"github.com/BurntSushi/toml"
 	"github.com/nacos-group/nacos-sdk-go/v2/common/constant"
-	"github.com/nacos-group/nacos-sdk-go/v2/vo"
 )
 
 // Load 从 DEFAULT_GROUP 读取一份 TOML 配置。dst 必须是非空结构体指针，
@@ -76,10 +76,7 @@ func resolveDataID(project, namespace string) (string, error) {
 			return "", fmt.Errorf("nacosconfig: missing %s", name)
 		}
 	}
-	dataID := os.Getenv("NACOS_DATA_ID")
-	if dataID == "" {
-		dataID = project + "-" + os.Getenv("APP_ENV")
-	}
+	dataID := cmp.Or(os.Getenv("NACOS_DATA_ID"), project+"-"+os.Getenv("APP_ENV"))
 	if !validID(dataID) {
 		return "", errors.New("nacosconfig: invalid data ID")
 	}
@@ -90,41 +87,43 @@ func validID(id string) bool {
 	return strings.TrimSpace(id) != "" && id != "." && id != ".." && !strings.ContainsAny(id, "/\\:\x00")
 }
 
-func read[T any](ctx context.Context, dataID string, dst *T, get func(vo.ConfigParam) (string, error)) error {
+func read[T any](ctx context.Context, dataID string, dst *T, get func() (string, error)) error {
 	const attempts = 3
-	for attempt := 1; attempt <= attempts; attempt++ {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		content, err := get(vo.ConfigParam{DataId: dataID, Group: constant.DEFAULT_GROUP})
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if err == nil {
-			if strings.TrimSpace(content) == "" {
-				return fmt.Errorf("nacosconfig: data ID %q is missing or empty", dataID)
-			}
-			var next T
-			if _, err := toml.Decode(content, &next); err != nil {
-				// 解析错误可能包含配置值，因此这里只返回 Data ID 和目标类型。
-				return fmt.Errorf("nacosconfig: could not decode data ID %q as TOML into %T", dataID, next)
-			}
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			*dst = next
-			return nil
-		}
-		if attempt < attempts {
+	var content string
+	var err error
+	for attempt := range attempts {
+		if attempt > 0 {
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
 			case <-time.After(time.Second):
 			}
 		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		content, err = get()
+		if err == nil {
+			break
+		}
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err != nil {
+		return fmt.Errorf("nacosconfig: read of data ID %q failed after %d attempts", dataID, attempts)
+	}
+	if strings.TrimSpace(content) == "" {
+		return fmt.Errorf("nacosconfig: data ID %q is missing or empty", dataID)
+	}
+	var next T
+	if _, err := toml.Decode(content, &next); err != nil {
+		// 解析错误可能包含配置值，因此这里只返回 Data ID 和目标类型。
+		return fmt.Errorf("nacosconfig: could not decode data ID %q as TOML into %T", dataID, next)
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return fmt.Errorf("nacosconfig: read of data ID %q failed after %d attempts", dataID, attempts)
+	*dst = next
+	return nil
 }

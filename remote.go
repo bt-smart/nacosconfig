@@ -18,7 +18,6 @@ import (
 	"github.com/nacos-group/nacos-sdk-go/v2/common/remote/rpc/rpc_response"
 	"github.com/nacos-group/nacos-sdk-go/v2/common/security"
 	"github.com/nacos-group/nacos-sdk-go/v2/util"
-	"github.com/nacos-group/nacos-sdk-go/v2/vo"
 	"go.uber.org/zap"
 )
 
@@ -61,8 +60,8 @@ func loadRemote[T any](ctx context.Context, endpoint constant.ServerConfig, name
 	client.Start()
 	defer client.Shutdown()
 
-	return read(ctx, dataID, dst, func(param vo.ConfigParam) (string, error) {
-		query := rpc_request.NewConfigQueryRequest(param.Group, param.DataId, namespace)
+	return read(ctx, dataID, dst, func() (string, error) {
+		query := rpc_request.NewConfigQueryRequest(constant.DEFAULT_GROUP, dataID, namespace)
 		headers := query.GetHeaders()
 		server.InjectSecurityInfo(headers, security.BuildConfigResourceByRequest(query))
 		now := strconv.FormatInt(util.CurrentMillis(), 10)
@@ -80,13 +79,13 @@ func loadRemote[T any](ctx context.Context, endpoint constant.ServerConfig, name
 		if !ok || config.Response == nil {
 			return "", errors.New("nacosconfig: unexpected config response")
 		}
-		if !config.IsSuccess() {
-			// Nacos 使用错误码 300 表示配置不存在。
-			if config.GetErrorCode() == 300 {
-				return "", nil
-			}
-			return "", fmt.Errorf("nacosconfig: config query failed with code %d", config.GetErrorCode())
+		if config.IsSuccess() {
+			return config.Content, nil
 		}
-		return config.Content, nil
+		// Nacos 使用错误码 300 表示配置不存在。
+		if config.GetErrorCode() == 300 {
+			return "", nil
+		}
+		return "", fmt.Errorf("nacosconfig: config query failed with code %d", config.GetErrorCode())
 	})
 }

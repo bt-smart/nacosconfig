@@ -42,3 +42,24 @@ func LoadConfig(ctx context.Context) (*Config, error) {
 每次加载创建并关闭 SDK 客户端。远端读取使用 5 秒 SDK 请求超时，发生读取错误时最多尝试 3 次，间隔 1 秒。配置缺失、内容为空或 TOML 解码失败时直接返回错误。配置通过 SDK 的 gRPC 查询直接读入内存，整个加载过程无需本地快照。首次远端加载会将 Nacos SDK 的进程级日志器设为静默，加载失败通过返回值报告。这个设置也作用于同进程的其他 Nacos 客户端，并会替换先前设置的 SDK 日志器。调用方随后可通过 SDK 的 `logger.SetLogger` 重新启用日志。
 
 context 取消可中断重试等待。SDK 的同步初始化和读取调用须等待当前调用返回。业务字段的校验由调用方完成。
+
+## 测试真实 Nacos 连接
+
+在 `NACOS_NAMESPACE` 指定的命名空间、`DEFAULT_GROUP` 分组下创建 Data ID 为 `nacosconfig-test` 的 TOML 配置。
+
+```toml
+message = "hello"
+count = 3
+```
+
+在已设置上述必填环境变量的终端运行以下命令。测试只读取这个专用 Data ID，并打印实际解码出的两个字段。
+
+```sh
+go test -tags=integration -run '^TestLoadFromNacos$' -v -count=1
+```
+
+测试默认命名时，在同一分组发布相同的 TOML，Data ID 使用 `nacosconfig-${APP_ENV}`（例如 `nacosconfig-dev`）。以下用例会取消设置 `NACOS_DATA_ID`，使用当前 `APP_ENV` 读取并校验配置。
+
+```sh
+go test -tags=integration -run '^TestLoadFromNacosDefaultDataID$' -v -count=1
+```
