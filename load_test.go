@@ -16,30 +16,30 @@ type testConfig struct {
 
 // TestResolveDataID 验证默认和自定义 Data ID，以及缺少必填环境变量时的错误。
 func TestResolveDataID(t *testing.T) {
-	t.Setenv("NACOS_ADDR", "localhost:8848")
-	t.Setenv("NACOS_USERNAME", "user")
-	t.Setenv("NACOS_PASSWORD", "test")
-	t.Setenv("NACOS_NAMESPACE", "local")
-	t.Setenv("APP_ENV", "dev")
-	t.Setenv("NACOS_DATA_ID", "")
+	t.Setenv(NacosAddr, "localhost:8848")
+	t.Setenv(NacosUsername, "user")
+	t.Setenv(NacosPassword, "test")
+	t.Setenv(NacosNamespace, "local")
+	t.Setenv(AppEnv, "dev")
+	t.Setenv(NacosDataID, "")
 	for override, want := range map[string]string{"": "example-dev", "api": "api"} {
-		t.Setenv("NACOS_DATA_ID", override)
-		id, err := resolveDataID("example", os.Getenv("NACOS_NAMESPACE"))
+		t.Setenv(NacosDataID, override)
+		id, err := resolveDataID("example", os.Getenv(NacosNamespace))
 		if id != want || err != nil {
 			t.Fatalf("got %q, %v; want %q", id, err, want)
 		}
 	}
-	t.Setenv("NACOS_DATA_ID", "override")
-	for _, key := range []string{"APP_ENV", "NACOS_ADDR", "NACOS_USERNAME", "NACOS_PASSWORD", "NACOS_NAMESPACE"} {
+	t.Setenv(NacosDataID, "override")
+	for _, key := range []string{AppEnv, NacosAddr, NacosUsername, NacosPassword, NacosNamespace} {
 		t.Run(key, func(t *testing.T) {
 			t.Setenv(key, "")
-			if _, err := resolveDataID("example", os.Getenv("NACOS_NAMESPACE")); err == nil || !strings.Contains(err.Error(), key) {
+			if _, err := resolveDataID("example", os.Getenv(NacosNamespace)); err == nil || !strings.Contains(err.Error(), key) {
 				t.Fatalf("unexpected error: %v", err)
 			}
 		})
 	}
-	t.Setenv("NACOS_ADDR", "localhost:invalid")
-	if err := Load(t.Context(), "example", &testConfig{}); err == nil || !strings.Contains(err.Error(), "NACOS_ADDR") {
+	t.Setenv(NacosAddr, "localhost:invalid")
+	if err := Load(t.Context(), "example", &testConfig{}); err == nil || !strings.Contains(err.Error(), NacosAddr) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -127,18 +127,18 @@ func TestServerAddress(t *testing.T) {
 
 // TestLoadRejectsInvalidIDs 验证加载前会拒绝非法的 Data ID 和命名空间。
 func TestLoadRejectsInvalidIDs(t *testing.T) {
-	t.Setenv("NACOS_ADDR", "localhost:8848")
-	t.Setenv("APP_ENV", "dev")
-	t.Setenv("NACOS_NAMESPACE", "local")
-	t.Setenv("NACOS_DATA_ID", "")
-	t.Setenv("NACOS_USERNAME", "user")
-	t.Setenv("NACOS_PASSWORD", "test")
+	t.Setenv(NacosAddr, "localhost:8848")
+	t.Setenv(AppEnv, "dev")
+	t.Setenv(NacosNamespace, "local")
+	t.Setenv(NacosDataID, "")
+	t.Setenv(NacosUsername, "user")
+	t.Setenv(NacosPassword, "test")
 	for _, tc := range []struct{ key, value, project, want string }{
-		{"NACOS_DATA_ID", "../config", "example", "data ID"},
-		{"APP_ENV", "env/dev", "example", "data ID"},
-		{"APP_ENV", "dev", "foo/bar", "data ID"},
-		{"NACOS_NAMESPACE", `a\b`, "example", "NACOS_NAMESPACE"},
-		{"NACOS_NAMESPACE", "..", "example", "NACOS_NAMESPACE"},
+		{NacosDataID, "../config", "example", "data ID"},
+		{AppEnv, "env/dev", "example", "data ID"},
+		{AppEnv, "dev", "foo/bar", "data ID"},
+		{NacosNamespace, `a\b`, "example", NacosNamespace},
+		{NacosNamespace, "..", "example", NacosNamespace},
 	} {
 		t.Run(tc.key+tc.value, func(t *testing.T) {
 			t.Setenv(tc.key, tc.value)

@@ -31,8 +31,8 @@ func loadRemote[T any](ctx context.Context, endpoint constant.ServerConfig, name
 	const timeoutMs = 5000
 	cfg := constant.ClientConfig{
 		NamespaceId: namespace,
-		Username:    os.Getenv("NACOS_USERNAME"),
-		Password:    os.Getenv("NACOS_PASSWORD"),
+		Username:    os.Getenv(NacosUsername),
+		Password:    os.Getenv(NacosPassword),
 		TimeoutMs:   timeoutMs,
 	}
 	silenceSDKLogs()

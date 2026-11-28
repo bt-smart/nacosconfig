@@ -10,8 +10,15 @@ import (
 
 // TestSDKLogsAreSilent 验证 SDK 记录错误时不会输出日志或创建文件。
 func TestSDKLogsAreSilent(t *testing.T) {
+	const (
+		testLogChild = "NACOSCONFIG_TEST_LOG_CHILD"
+		tmpDir       = "TMPDIR"
+		tmp          = "TMP"
+		temp         = "TEMP"
+	)
+
 	// 使用独立进程检查首次初始化，避免其他测试设置的进程级日志器影响结果。
-	if os.Getenv("NACOSCONFIG_TEST_LOG_CHILD") == "1" {
+	if os.Getenv(testLogChild) == "1" {
 		silenceSDKLogs()
 		logger.Errorf("测试 SDK 错误输出")
 		os.Exit(0)
@@ -19,7 +26,7 @@ func TestSDKLogsAreSilent(t *testing.T) {
 	dir := t.TempDir()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestSDKLogsAreSilent$")
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "NACOSCONFIG_TEST_LOG_CHILD=1", "TMPDIR="+dir, "TMP="+dir, "TEMP="+dir)
+	cmd.Env = append(os.Environ(), testLogChild+"=1", tmpDir+"="+dir, tmp+"="+dir, temp+"="+dir)
 	if output, err := cmd.CombinedOutput(); err != nil || len(output) != 0 {
 		t.Fatalf("unexpected SDK output %q, error %v", output, err)
 	}

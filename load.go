@@ -29,12 +29,12 @@ func Load[T any](ctx context.Context, project string, dst *T) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	namespace := os.Getenv("NACOS_NAMESPACE")
+	namespace := os.Getenv(NacosNamespace)
 	dataID, err := resolveDataID(project, namespace)
 	if err != nil {
 		return err
 	}
-	server, err := parseServer(os.Getenv("NACOS_ADDR"))
+	server, err := parseServer(os.Getenv(NacosAddr))
 	if err != nil {
 		return err
 	}
@@ -46,11 +46,11 @@ func parseServer(addr string) (constant.ServerConfig, error) {
 	port, portErr := strconv.ParseUint(portText, 10, 16)
 	const maxPort = math.MaxUint16 - constant.RpcPortOffset
 	if err != nil || host == "" || strings.ContainsAny(host, "/\\@?#% \t\r\n") || portErr != nil || port == 0 || port > maxPort {
-		return constant.ServerConfig{}, fmt.Errorf("nacosconfig: NACOS_ADDR requires a host and port in range 1-%d", maxPort)
+		return constant.ServerConfig{}, fmt.Errorf("nacosconfig: %s requires a host and port in range 1-%d", NacosAddr, maxPort)
 	}
 	if strings.HasPrefix(addr, "[") {
 		if net.ParseIP(host) == nil || !strings.Contains(host, ":") {
-			return constant.ServerConfig{}, errors.New("nacosconfig: invalid IPv6 host in NACOS_ADDR")
+			return constant.ServerConfig{}, errors.New("nacosconfig: invalid IPv6 host in " + NacosAddr)
 		}
 		// SDK 的鉴权接口直接拼接主机和端口，因此 IPv6 地址需要保留方括号。
 		host = "[" + host + "]"
@@ -69,14 +69,14 @@ func resolveDataID(project, namespace string) (string, error) {
 		return "", errors.New("nacosconfig: project is required")
 	}
 	if !validID(namespace) {
-		return "", errors.New("nacosconfig: missing or invalid NACOS_NAMESPACE")
+		return "", errors.New("nacosconfig: missing or invalid " + NacosNamespace)
 	}
-	for _, name := range []string{"APP_ENV", "NACOS_ADDR", "NACOS_USERNAME", "NACOS_PASSWORD"} {
+	for _, name := range []string{AppEnv, NacosAddr, NacosUsername, NacosPassword} {
 		if os.Getenv(name) == "" {
 			return "", fmt.Errorf("nacosconfig: missing %s", name)
 		}
 	}
-	dataID := cmp.Or(os.Getenv("NACOS_DATA_ID"), project+"-"+os.Getenv("APP_ENV"))
+	dataID := cmp.Or(os.Getenv(NacosDataID), project+"-"+os.Getenv(AppEnv))
 	if !validID(dataID) {
 		return "", errors.New("nacosconfig: invalid data ID")
 	}

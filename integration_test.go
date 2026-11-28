@@ -10,7 +10,7 @@ import (
 // TestLoadFromNacos 使用本地连接环境变量读取专用测试配置，并打印解码后的字段。
 func TestLoadFromNacos(t *testing.T) {
 	const dataID = "nacosconfig-test"
-	t.Setenv("NACOS_DATA_ID", dataID)
+	t.Setenv(NacosDataID, dataID)
 	var cfg testConfig
 	if err := Load(t.Context(), "example", &cfg); err != nil {
 		t.Fatal(err)
@@ -25,15 +25,15 @@ func TestLoadFromNacos(t *testing.T) {
 func TestLoadFromNacosDefaultDataID(t *testing.T) {
 	const service = "nacosconfig"
 	// 先让测试框架保存原值，以便测试结束后恢复环境。
-	t.Setenv("NACOS_DATA_ID", "")
-	if err := os.Unsetenv("NACOS_DATA_ID"); err != nil {
+	t.Setenv(NacosDataID, "")
+	if err := os.Unsetenv(NacosDataID); err != nil {
 		t.Fatal(err)
 	}
 	var cfg testConfig
 	if err := Load(t.Context(), service, &cfg); err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("默认 Data ID=%s-%s，测试配置：message=%q count=%d", service, os.Getenv("APP_ENV"), cfg.Message, cfg.Count)
+	t.Logf("默认 Data ID=%s-%s，测试配置：message=%q count=%d", service, os.Getenv(AppEnv), cfg.Message, cfg.Count)
 	if cfg != (testConfig{Message: "hello", Count: 3}) {
 		t.Fatal("默认 Data ID 对应的配置与测试样例不一致")
 	}
